@@ -1,0 +1,32 @@
+{
+  "name": "my-ai-studio",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@teachablemachine/image": "0.8.5",
+    "@teachablemachine/pose": "0.8.6",
+    "@tensorflow-models/posenet": "2.2.2",
+    "@tensorflow-models/speech-commands": "0.5.4",
+    "@tensorflow/tfjs": "3.21.0",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "jszip": "3.10.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
