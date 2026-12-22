@@ -1,0 +1,30 @@
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const origin='http://127.0.0.1:4173';
+const proxy=process.env.HTTPS_PROXY?{server:process.env.HTTPS_PROXY,bypass:'localhost,127.0.0.1'}:undefined;
+const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/chromium',headless:true,proxy,args:['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--enable-unsafe-swiftshader']});
+const context=await browser.newContext({permissions:['camera'],ignoreHTTPSErrors:process.env.TEST_PROXY_CERT==='1'});
+const page=await context.newPage();
+const reqs=[],failures=[],responses=[];
+page.on('request',r=>reqs.push({url:r.url(),method:r.method()}));
+page.on('response',r=>{if(r.url().includes('storage.googleapis.com')){responses.push([r.status(),r.url()]);console.log('REMOTE',r.status(),r.url());}});
+page.on('requestfailed',r=>{failures.push([r.url(),r.failure()?.errorText]);console.log('REQUEST FAILED',r.url(),r.failure()?.errorText);});
+page.on('pageerror',e=>console.log('PAGE ERROR',e.message));
+page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE',m.text().slice(0,400));});
+try {
+ await page.goto(origin);
+ await page.locator('#model-url').fill('https://teachablemachine.withgoogle.com/models/HN9AsmOl/');
+ await page.getByRole('button',{name:'모델 불러오기'}).click();
+ await Promise.race([page.getByText('불러오기 완료').waitFor({timeout:45000}),page.getByRole('alert').waitFor({timeout:45000})]);
+ if(await page.getByRole('alert').count())throw Error(await page.getByRole('alert').innerText());
+ assert(responses.length>=3&&responses.every(r=>r[0]===200));
+ assert(reqs.every(r=>r.method==='GET'&&(r.url.startsWith(origin)||r.url.startsWith('https://storage.googleapis.com/tm-model/HN9AsmOl/'))));
+ console.log('PASS live public model URL loaded');
+ await page.getByRole('button',{name:'AI 체험 시작'}).click();
+ await page.getByRole('button',{name:'체험 중지'}).waitFor({timeout:30000});
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('.prob b')).some(x=>parseInt(x.textContent)>0),null,{timeout:30000});
+ console.log('PASS live public model inference with virtual camera');
+ await page.getByRole('button',{name:'체험 중지'}).click();
+ assert(!failures.length);
+}catch(e){console.log('FAIL',e.message);console.log('UI', (await page.locator('body').innerText()).slice(-1300));process.exitCode=1;}finally{await browser.close();}

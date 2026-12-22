@@ -21,12 +21,14 @@ export function normalizeURL(s:string){
 }
 function manifestPaths(j:any):string[]{
  if(!j?.modelTopology||!Array.isArray(j.weightsManifest)||j.weightsManifest.length===0)throw Error('TensorFlow.js 모델 형식이 아닙니다.');
- const paths=j.weightsManifest.flatMap((g:any)=>{if(!Array.isArray(g.paths)||!Array.isArray(g.weights))throw Error('모델 가중치 정보가 잘못되었습니다.');return g.paths;});
+ const paths=j.weightsManifest.flatMap((g:any)=>{if(!Array.isArray(g.paths)||!Array.isArray(g.weights))throw Error('모델 가중치 정보가 잘못되었습니다.');return g.paths;}).map((p:unknown)=>typeof p==='string'&&p.startsWith('./')?p.slice(2):p);
  if(!paths.length||paths.length>128||paths.some((p:any)=>!safePath(p)||!p.endsWith(".bin")))throw Error('지원하지 않는 가중치 파일 경로입니다.');
  return paths;
 }
 async function getBytes(url:string,limit:number, signal:AbortSignal):Promise<Uint8Array>{
- const res=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal,cache:'no-store'});
+ let res:Response;
+ try{res=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal,cache:'no-store'});}
+ catch(e){if(signal.aborted)throw e;throw Error('Google 모델 파일에 연결할 수 없습니다 ('+new URL(url).pathname.split('/').pop()+'). 네트워크나 학교 필터에서 storage.googleapis.com 접근이 허용되어 있는지 확인하세요.');}
  if(!res.ok)throw Error('모델을 가져오지 못했습니다 (HTTP '+res.status+'). 링크가 공개되어 있는지 확인하세요.');
  if(Number(res.headers.get('Content-Length')||0)>limit)throw Error('모델 파일이 너무 큽니다.');
  const reader=res.body?.getReader();if(!reader)throw Error('파일을 읽을 수 없습니다.');
@@ -34,10 +36,14 @@ async function getBytes(url:string,limit:number, signal:AbortSignal):Promise<Uin
  const out=new Uint8Array(total);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.length;}return out;
 }
 export async function fromURL(input:string, signal:AbortSignal):Promise<Bundle>{
+ // The official TM sharing endpoint returns HTTP 302 to Google Cloud Storage.
+ // Derive only its exact public model bucket path from the validated official URL.
+ // Keep redirects disabled: do not allow any model-supplied destination.
  const base=normalizeURL(input), files:Files=new Map();
- for(const n of ['model.json','metadata.json'])files.set(n,await getBytes(base+n,8*1024*1024,signal));
+ const downloadBase=base.replace('https://teachablemachine.withgoogle.com/models/','https://storage.googleapis.com/tm-model/');
+ for(const n of ['model.json','metadata.json'])files.set(n,await getBytes(downloadBase+n,8*1024*1024,signal));
  let total=[...files.values()].reduce((s,x)=>s+x.length,0);
- for(const name of new Set(manifestPaths(parse(files.get('model.json'))))){const data=await getBytes(base+name,MAX-total,signal);total+=data.length;files.set(name,data);}
+ for(const name of new Set(manifestPaths(parse(files.get('model.json'))))){const data=await getBytes(downloadBase+name,MAX-total,signal);total+=data.length;files.set(name,data);}
  return inspect(files,base);
 }
 export function inspect(files:Files,source:string):Bundle{

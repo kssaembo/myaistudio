@@ -13,7 +13,7 @@ async function fixture(kind){
  else model.add(tf.layers.dense({inputShape:[17*17*51],units:2,kernelInitializer:'zeros',biasInitializer:'zeros'}));
  model.add(tf.layers.dense({units:2,activation:'softmax',kernelInitializer:'zeros',biasInitializer:'zeros'}));
  const labels=['테스트 A','테스트 B']; const files={};
- await model.save(tf.io.withSaveHandler(async a=>{files['model.json']=Buffer.from(JSON.stringify({modelTopology:a.modelTopology,weightsManifest:[{paths:['weights.bin'],weights:a.weightSpecs}]}));files['weights.bin']=Buffer.from(a.weightData);return {modelArtifactsInfo:tf.io.getModelArtifactsInfoForJSON(a)};}));
+ await model.save(tf.io.withSaveHandler(async a=>{files['model.json']=Buffer.from(JSON.stringify({modelTopology:a.modelTopology,weightsManifest:[{paths:['./weights.bin'],weights:a.weightSpecs}]}));files['weights.bin']=Buffer.from(a.weightData);return {modelArtifactsInfo:tf.io.getModelArtifactsInfoForJSON(a)};}));
  files['metadata.json']=Buffer.from(JSON.stringify(kind==='audio'?{wordLabels:labels,tfjsSpeechCommandsVersion:'0.5.4'}:{labels,packageName:'@teachablemachine/'+kind,tfjsVersion:'1.3.1',packageVersion:'0.8.5',imageSize:224,modelSettings:kind==='pose'?{posenet:{inputResolution:257}}:undefined}));
  const z=new JSZip();for(const [n,b] of Object.entries(files))z.file(n,b);return {files,zip:await z.generateAsync({type:'nodebuffer'})};
 }
@@ -27,7 +27,7 @@ try{
  await page.goto(base);await page.getByText('내가 만든 AI를').waitFor();
  await page.screenshot({path:'/tmp/my-ai-studio.png',fullPage:true});
  const fixtures={};for(const kind of ['image','audio','pose'])fixtures[kind]=await fixture(kind);
- await page.route('https://teachablemachine.withgoogle.com/models/TEST/**',async route=>{const f=fixtures.image.files[new URL(route.request().url()).pathname.split('/').pop()];await route.fulfill(f?{status:200,body:f,headers:{'Access-Control-Allow-Origin':'*','Content-Type':'application/octet-stream'}}:{status:404});});
+ await page.route('https://storage.googleapis.com/tm-model/TEST/**',async route=>{const f=fixtures.image.files[new URL(route.request().url()).pathname.split('/').pop()];await route.fulfill(f?{status:200,body:f,headers:{'Access-Control-Allow-Origin':'*','Content-Type':'application/octet-stream'}}:{status:404});});
  await page.locator('#model-url').fill('https://evil.example/models/TEST/');await page.getByRole('button',{name:'모델 불러오기'}).click();await page.getByRole('alert').waitFor();assert(!network.some(r=>r.url.includes('evil.example')));
  await page.locator('#model-url').fill('https://teachablemachine.withgoogle.com/models/TEST/');await page.getByRole('button',{name:'모델 불러오기'}).click();
  await page.getByText('불러오기 완료').waitFor({timeout:30000});console.log('PASS URL with intercepted fixture');
@@ -46,6 +46,6 @@ try{
   await page.getByText('50%',{exact:true}).first().waitFor({timeout:60000});
   console.log('PASS '+kind+' prediction');await page.getByRole('button',{name:'체험 중지'}).click();await page.getByRole('button',{name:'AI 체험 시작'}).waitFor();
  }
- assert(!network.some(r=>r.method!=='GET'||(!r.url.startsWith(base)&&!r.url.startsWith('https://teachablemachine.withgoogle.com/models/TEST/'))));assert.deepEqual(errors,[]);console.log('PASS GET-only network, no unexpected destinations or page errors');
+ assert(!network.some(r=>r.method!=='GET'||(!r.url.startsWith(base)&&!r.url.startsWith('https://storage.googleapis.com/tm-model/TEST/'))));assert.deepEqual(errors,[]);console.log('PASS GET-only network, no unexpected destinations or page errors');
  console.log('Storage:',await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})));
 }catch(e){console.log('FAIL',e.message);console.log('UI:',(await page.locator('body').innerText()).slice(-3000));console.log('errors',errors);await page.screenshot({path:'/tmp/my-ai-studio-error.png'});process.exitCode=1;}finally{await browser.close();}

@@ -26,7 +26,7 @@
 - 저장하지 않고 새로고침하면 작업이 사라집니다.
 
 ## 보안 및 개인정보
-- URL 모드에서 공식 티처블 머신 도메인의 모델 JSON/가중치 파일만 GET 요청합니다. credentials omit, no-referrer, redirect error를 적용합니다. URL은 허용된 경로만 받습니다.
+- URL 모드에서 공식 티처블 머신 공유 URL만 입력받으며, 확인된 Google Cloud Storage 공개 모델 버킷(https://storage.googleapis.com/tm-model/)의 정확한 경로로 변환하여 모델 JSON/가중치 파일만 GET 요청합니다. credentials omit, no-referrer, redirect error를 유지합니다. 임의의 다른 저장소는 허용하지 않습니다.
 - ZIP 모드는 압축을 브라우저 메모리에서 풀며, 모델 파일을 서버에 전송하지 않습니다. 압축/해제 크기는 각각 128MB 제한, 300개 파일 제한, 가중치 경로 검증을 적용합니다.
 - TensorFlow.js, Teach­able Machine 이미지·자세 라이브러리, Speech Commands, JSZip을 빌드에 포함합니다. 기본 자세 모델의 PoseNet 가중치도 public/models/posenet에 포함합니다. 외부 CDN 실행 스크립트는 쓰지 않습니다.
 - CSP는 외부 스크립트, 프레임, 임의 연결 등을 제한합니다. seedrandom 의존성의 전역 객체 탐지 eval을 빌드 플러그인에서 globalThis로 바꿔 unsafe-eval 허용 없이 실행합니다.
