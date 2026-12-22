@@ -9,19 +9,38 @@ function Icon({name,size=20}:{name:string;size?:number}){
 }
 function App(){
  const [tab,setTab]=useState<'url'|'zip'>('url'),[url,setURL]=useState(''),[bundle,setBundle]=useState<Bundle|null>(null),[design,setDesign]=useState<StudioDesign>(defaultDesign),[state,setState]=useState<'idle'|'loading'|'ready'|'starting'|'running'|'stopping'>('idle'),[error,setError]=useState(''),[pred,setPred]=useState<Prediction[]>([]),[present,setPresent]=useState(false),[help,setHelp]=useState(false),[saving,setSaving]=useState(false),[drag,setDrag]=useState(false);
+ const [cameraChoice,setCameraChoice]=useState('auto'),[cameras,setCameras]=useState<MediaDeviceInfo[]>([]),[cameraLabel,setCameraLabel]=useState(''),[mirror,setMirror]=useState(true),[cameraNotice,setCameraNotice]=useState('');
+ const mirrorRef=useRef(true);
  const engine=useRef<Engine|null>(null),video=useRef<HTMLVideoElement>(null),canvas=useRef<HTMLCanvasElement>(null),stream=useRef<MediaStream|null>(null),cancel=useRef<AbortController|null>(null),generation=useRef(0),frame=useRef(0),pending=useRef<Promise<unknown>|null>(null),fileInput=useRef<HTMLInputElement>(null);
  const busy=state==='loading'||state==='starting'||state==='stopping', running=state==='running', ready=!!bundle;
  const update=(patch:Partial<StudioDesign>)=>setDesign(d=>({...d,...patch}));
  const ranked=[...pred].sort((a,b)=>b.probability-a.probability);const top=ranked[0];const confident=!!top&&top.probability*100>=design.threshold;
- const errText=(e:unknown)=>{if(e instanceof DOMException){if(e.name==='NotAllowedError')return '카메라 또는 마이크 사용 권한을 허용해 주세요.';if(e.name==='NotFoundError')return '카메라 또는 마이크를 찾을 수 없습니다.';if(e.name==='NotReadableError')return '기기가 다른 앱에서 사용 중일 수 있습니다.';}return e instanceof Error?e.message:'오류가 발생했습니다.'};
- const stop=async()=>{
-  generation.current++;cancelAnimationFrame(frame.current);stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;if(video.current)video.current.srcObject=null;if(canvas.current)canvas.current.getContext('2d')?.clearRect(0,0,canvas.current.width,canvas.current.height);
+ const errText=(e:unknown)=>{if(e instanceof DOMException){if(e.name==='NotAllowedError'||e.name==='SecurityError')return '카메라 또는 마이크 권한이 차단되었습니다. Chrome 주소창 왼쪽의 사이트 정보 → 사이트 설정에서 권한을 허용한 뒤 다시 시작하세요. 학교 관리자 정책으로 차단된 경우 담당 교사에게 문의하세요.';if(e.name==='NotFoundError'||e.name==='OverconstrainedError')return '선택한 카메라 또는 마이크를 찾을 수 없습니다. 기본 카메라 또는 다른 연결된 기기를 선택하세요.';if(e.name==='NotReadableError'||e.name==='TrackStartError')return '기기가 다른 앱에서 사용 중이거나 연결이 불안정합니다. 다른 앱을 종료하고 다시 시도하세요.';}return e instanceof Error?e.message:'오류가 발생했습니다.'};
+ const refreshCameras=async(showNotice=false)=>{
+  try{
+   if(!navigator.mediaDevices?.enumerateDevices){if(showNotice)setCameraNotice('HTTPS 웹사이트 또는 localhost에서 카메라를 사용할 수 있습니다.');return;}
+   const found=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&!!d.deviceId);
+   setCameras(found);if(showNotice)setCameraNotice(found.length?'카메라 목록을 갱신했습니다.':'카메라를 연결하거나 체험 시작 후 카메라 권한을 허용해 주세요.');
+  }catch{if(showNotice)setCameraNotice('카메라 목록을 확인할 수 없습니다. 브라우저 권한 설정을 확인하세요.');}
+ };
+ const getCameraConstraints=(choice:string):MediaTrackConstraints=>{
+  const base={width:{ideal:480},height:{ideal:480}};
+  if(choice.startsWith('device:'))return {...base,deviceId:{exact:choice.slice(7)}};
+  if(choice==='front')return {...base,facingMode:{exact:'user'}};
+  if(choice==='rear')return {...base,facingMode:{exact:'environment'}};
+  return {...base,facingMode:{ideal:'user'}};
+ };
+ const changeMirror=(enabled:boolean)=>{mirrorRef.current=enabled;setMirror(enabled);};
+
+ const stop=async(setReady=true)=>{
+  generation.current++;cancelAnimationFrame(frame.current);stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;setCameraLabel('');if(video.current)video.current.srcObject=null;if(canvas.current)canvas.current.getContext('2d')?.clearRect(0,0,canvas.current.width,canvas.current.height);
   const a=engine.current?.audio;if(a?.isListening())await a.stopListening().catch(()=>{});
-  if(pending.current)await pending.current.catch(()=>{});pending.current=null;setPred([]);setState(engine.current?'ready':'idle');
+  if(pending.current)await pending.current.catch(()=>{});pending.current=null;setPred([]);if(setReady)setState(engine.current?'ready':'idle');
  };
  const stopUI=async()=>{setState('stopping');await stop();};
  const clear=async()=>{cancel.current?.abort();await stop();engine.current?.dispose();engine.current=null;setBundle(null);setPred([]);setState('idle');setError('');setURL('');setDesign({...defaultDesign,messages:{}});};
  useEffect(()=>{const handler=()=>{generation.current++;cancelAnimationFrame(frame.current);stream.current?.getTracks().forEach(t=>t.stop());const a=engine.current?.audio;if(a?.isListening())void a.stopListening();cancel.current?.abort();};window.addEventListener('pagehide',handler);return()=>window.removeEventListener('pagehide',handler);},[]);
+ useEffect(()=>{void refreshCameras();const devices=navigator.mediaDevices;const onChange=()=>void refreshCameras();devices?.addEventListener?.('devicechange',onChange);return()=>devices?.removeEventListener?.('devicechange',onChange);},[]);
  useEffect(()=>{const handle=(e:KeyboardEvent)=>{if(e.key==='Escape')setPresent(false);};window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle);},[]);
  const load=async(get:(signal:AbortSignal)=>Promise<{bundle:Bundle;design?:StudioDesign}>)=>{
   setError('');setState('loading');const ctrl=new AbortController();cancel.current=ctrl;
@@ -31,27 +50,40 @@ function App(){
  };
  const loadURL=()=>void load(async signal=>({bundle:await fromURL(url,signal)}));
  const loadFile=(f?:File)=>{if(!f)return;void load(()=>fromZIP(f));};
- const start=async()=>{
-  const e=engine.current;if(!e||busy||running)return;
-  setError('');setState('starting');const token=++generation.current;
+ const start=async(choice=cameraChoice,restarting=false)=>{
+  const e=engine.current;if(!e||(!restarting&&(busy||running)))return;
+  setError('');setCameraNotice('');setState('starting');const token=++generation.current;
   try{
    if(!navigator.mediaDevices?.getUserMedia)throw Error('카메라·마이크는 HTTPS 웹사이트 또는 localhost에서 실행해야 합니다.');
    if(e.kind==='audio'){
     await e.audio!.listen(async r=>{if(generation.current!==token)return;const scores=r.scores as Float32Array;setPred(e.labels.map((className,i)=>({className,probability:Number(scores[i])||0})));},{probabilityThreshold:0,invokeCallbackOnNoiseAndUnknown:true,overlapFactor:.5,suppressionTimeMillis:0});
     if(generation.current!==token){await e.audio!.stopListening();return;}setState('running');return;
    }
-   const s=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:480},height:{ideal:480},facingMode:'user'},audio:false});
+   const s=await navigator.mediaDevices.getUserMedia({video:getCameraConstraints(choice),audio:false});
    if(generation.current!==token){s.getTracks().forEach(t=>t.stop());return;}
-   stream.current=s;const v=video.current!;v.srcObject=s;await v.play();if(generation.current!==token)return;
+   stream.current=s;const track=s.getVideoTracks()[0];setCameraLabel(track?.label||'카메라 연결됨');
+   track?.addEventListener('ended',()=>{if(generation.current===token){setError('카메라 연결이 끊어졌습니다. 카메라를 다시 연결하거나 다른 카메라를 선택해 주세요.');void stop();}},{once:true});
+   const v=video.current!;v.srcObject=s;await v.play();if(generation.current!==token)return;
+   void refreshCameras();
    setState('running');let last=0;
    const loop=async(t:number)=>{if(generation.current!==token)return;if(t-last<100){frame.current=requestAnimationFrame(loop);return;}last=t;
-    try{const c=canvas.current!,ctx=c.getContext('2d')!;const side=Math.min(v.videoWidth,v.videoHeight);if(side){ctx.save();ctx.translate(c.width,0);ctx.scale(-1,1);ctx.drawImage(v,(v.videoWidth-side)/2,(v.videoHeight-side)/2,side,side,0,0,c.width,c.height);ctx.restore();
+    try{const c=canvas.current!,ctx=c.getContext('2d')!;const side=Math.min(v.videoWidth,v.videoHeight);if(side){ctx.save();if(mirrorRef.current){ctx.translate(c.width,0);ctx.scale(-1,1);}ctx.drawImage(v,(v.videoWidth-side)/2,(v.videoHeight-side)/2,side,side,0,0,c.width,c.height);ctx.restore();
      const p=e.vision!(c,e.kind==='pose'?ctx:undefined);pending.current=p;const results=await p;pending.current=null;if(generation.current===token)setPred(results);}
     }catch(err){if(generation.current===token){setError('인식 중 오류: '+errText(err));void stop();}return;}
     if(generation.current===token)frame.current=requestAnimationFrame(loop);
    };frame.current=requestAnimationFrame(loop);
-  }catch(e){await stop();setError(errText(e));}
+  }catch(e){if(generation.current===token){await stop();setError(errText(e));}}
  };
+ const changeCamera=async(choice:string)=>{
+  if(busy||choice===cameraChoice)return;
+  setCameraChoice(choice);setCameraNotice('');setError('');
+  if(choice==='rear')changeMirror(false);
+  else if(choice==='front')changeMirror(true);
+  if(running&&engine.current?.kind!=='audio'){
+   setState('starting');await stop(false);await start(choice,true);
+  }
+ };
+
  const save=async()=>{if(!bundle)return;setSaving(true);setError('');try{await exportStudio(bundle,design);}catch(e){setError('작품 저장 실패: '+errText(e));}finally{setSaving(false);}};
  const sensor=bundle?.kind==='audio'?'mic':bundle?.kind==='pose'?'pose':'camera';
  return <div className={'app theme-'+design.theme+(present?' presenting':'')}>
@@ -74,15 +106,26 @@ function App(){
       <video ref={video} muted playsInline className="hidden-video"/>
       <canvas ref={canvas} width={320} height={320} className={'camera-view '+(running&&bundle?.kind!=='audio'?'visible':'')}/>
       {(!running||bundle?.kind==='audio')&&<div className="placeholder"><div className={'sensor-circle '+(running?'pulse':'')}><Icon name={sensor} size={42}/></div><h3>{running?'소리를 듣고 있어요':state==='starting'?'기기를 연결하고 있어요':ready?'체험할 준비가 되었어요':'AI 모델을 불러와 주세요'}</h3><p>{running?'마이크 가까이에서 소리를 내 보세요.':ready?'아래 시작 버튼을 눌러 인식해 보세요.':'모델을 불러오면 카메라나 마이크로 체험할 수 있어요.'}</p></div>}
-      </div><div className="viewer-bottom"><button className={'primary wide '+(running?'stop-btn':'')} disabled={!ready||busy} onClick={()=>running?void stopUI():void start()}><Icon name={running?'stop':'play'} size={19}/>{running?'체험 중지':state==='starting'?'연결 중…':'AI 체험 시작'}</button><p className="hint">카메라·마이크는 시작 버튼을 눌렀을 때만 켜집니다.</p></div></div>
+      </div><div className="viewer-bottom"><button className={'primary wide '+(running?'stop-btn':'')} disabled={!ready||busy} onClick={()=>running?void stopUI():void start()}><Icon name={running?'stop':'play'} size={19}/>{running?'체험 중지':state==='starting'?'연결 중…':'AI 체험 시작'}</button><p className="hint">카메라·마이크는 체험 중에만 켜집니다.</p>{bundle?.kind!=='audio'&&<div className="camera-controls">
+        <div className="camera-select-row"><label htmlFor="camera-select">카메라 선택</label><button type="button" className="ghost camera-refresh" disabled={busy} onClick={()=>void refreshCameras(true)} aria-label="카메라 목록 새로고침"><Icon name="reset" size={14}/> 목록 새로고침</button></div>
+        <select id="camera-select" value={cameraChoice} disabled={busy} onChange={e=>void changeCamera(e.target.value)}>
+          <option value="auto">기본 카메라 (자동)</option><option value="front">전면 카메라</option><option value="rear">후면 카메라</option>
+          {cameras.map((d,i)=><option key={d.deviceId} value={'device:'+d.deviceId}>{d.label||'연결된 카메라 '+(i+1)}</option>)}
+          {cameraChoice.startsWith('device:')&&!cameras.some(d=>'device:'+d.deviceId===cameraChoice)&&<option value={cameraChoice}>이전에 선택한 카메라 (연결 확인)</option>}
+        </select>
+        <label className="mirror-setting"><input type="checkbox" checked={mirror} onChange={e=>changeMirror(e.target.checked)}/><span>좌우 반전</span></label>
+        {cameraLabel&&<p className="camera-current">현재 사용 중: {cameraLabel}</p>}
+        {cameraNotice&&<p className="camera-current" role="status">{cameraNotice}</p>}
+        <p className="hint">카메라 선택은 체험 중에도 변경할 수 있습니다. 좌우 반전은 AI 입력에도 적용됩니다.</p>
+      </div>}</div></div>
       <div className="results"><div className="result-head"><h3>AI 인식 결과</h3><span>예측 확률</span></div><div className={'top-result '+(confident?'detected':'')}><span>{confident?'가장 높은 예측':running?'인식 대기 중':'체험 결과'}</span><strong>{confident?top!.className:running?'확인 중…':'아직 결과가 없어요'}</strong><div className="percentage">{confident?Math.round(top!.probability*100)+'%':'—'}</div>{confident&&Object.hasOwn(design.messages,top!.className)&&<p>{design.messages[top!.className]}</p>}</div><div className="probabilities">{(bundle?.labels||[]).length?bundle!.labels.map((label,i)=>{const p=pred[i]?.probability??0;return <div className="prob" key={i}><div><span>{label}</span><b>{Math.round(p*100)}%</b></div><div className="track"><div style={{width:Math.max(0,Math.min(100,p*100))+'%'}}/></div></div>}):<div className="result-empty"><p>모델을 불러오면 클래스별 예측 확률이 표시됩니다.</p></div>}</div><p className="hint">예측 확률은 AI가 판단한 정도이며, 항상 정답을 뜻하지는 않습니다.</p></div></div>
       {error&&<div role="alert" className="error">{error}</div>}
       {!present&&<div className="studio-actions"><button className="secondary" disabled={!ready||busy||saving} onClick={()=>void save()}><Icon name="download"/>{saving?'저장 중…':'작품 파일 저장'}</button><button className="primary" disabled={!ready||busy} onClick={()=>setPresent(true)}><Icon name="expand"/> 발표 모드</button></div>}
     </section>
    </div>
-   {!present&&<footer><Icon name="shield" size={17}/><span>로그인·자동 저장 없이 실행됩니다. 작품을 보관하려면 파일을 직접 저장하세요.</span><span className="version">MY AI STUDIO 1.0</span></footer>}
+   {!present&&<footer><Icon name="shield" size={17}/><span>로그인·자동 저장 없이 실행됩니다. 작품을 보관하려면 파일을 직접 저장하세요.</span><span className="version">MY AI STUDIO 1.0.2</span></footer>}
   </main>
-  {help&&<div className="modal-back" onClick={()=>setHelp(false)}><section className="modal" role="dialog" aria-modal="true" aria-label="사용 방법" onClick={e=>e.stopPropagation()}><button className="close ghost" onClick={()=>setHelp(false)} aria-label="닫기"><Icon name="close"/></button><h2>My AI Studio 사용 방법</h2><ol><li>티처블 머신에서 이미지·소리·자세 모델을 학습합니다.</li><li>모델 내보내기에서 TensorFlow.js의 모델 업로드 링크 또는 다운로드 ZIP을 준비합니다.</li><li>모델을 불러오고 작품 제목과 소개, 클래스별 메시지를 입력합니다.</li><li>AI 체험 시작을 눌러 카메라 또는 마이크 사용 권한을 허용합니다.</li><li>작품 파일을 저장하고 친구와 공유하거나 발표 모드를 이용합니다.</li></ol><div className="notice">카메라와 마이크 입력은 브라우저 안에서만 분석합니다. 링크로 모델을 불러올 때 Google에서 모델 파일을 내려받습니다. ZIP 파일은 서버에 업로드하지 않습니다. 기기를 바꾸거나 새로고침하면 작업 내용은 사라집니다.</div><button className="primary wide" onClick={()=>setHelp(false)}>확인</button></section></div>}
+  {help&&<div className="modal-back" onClick={()=>setHelp(false)}><section className="modal" role="dialog" aria-modal="true" aria-label="사용 방법" onClick={e=>e.stopPropagation()}><button className="close ghost" onClick={()=>setHelp(false)} aria-label="닫기"><Icon name="close"/></button><h2>My AI Studio 사용 방법</h2><ol><li>티처블 머신에서 이미지·소리·자세 모델을 학습합니다.</li><li>모델 내보내기에서 TensorFlow.js의 모델 업로드 링크 또는 다운로드 ZIP을 준비합니다.</li><li>모델을 불러오고 작품 제목과 소개, 클래스별 메시지를 입력합니다.</li><li>AI 체험 시작을 눌러 카메라 또는 마이크 사용 권한을 허용합니다.</li><li>카메라 선택에서 기본·전면·후면 또는 연결된 웹캠을 선택하세요. 체험 중에도 전환할 수 있고, 좌우 반전을 조절할 수 있습니다.</li><li>작품 파일을 저장하고 친구와 공유하거나 발표 모드를 이용합니다.</li></ol><div className="notice">카메라와 마이크 입력은 브라우저 안에서만 분석합니다. 링크로 모델을 불러올 때 Google에서 모델 파일을 내려받습니다. ZIP 파일은 서버에 업로드하지 않습니다. 기기를 바꾸거나 새로고침하면 작업 내용은 사라집니다.</div><button className="primary wide" onClick={()=>setHelp(false)}>확인</button></section></div>}
  </div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
