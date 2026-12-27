@@ -77,10 +77,13 @@ export async function fromZIP(file:File):Promise<{bundle:Bundle;design?:StudioDe
  if(zip.file('studio.json')){const s=parse(await read('studio.json'));if(s.format!=='my-ai-studio-v1')throw Error('지원하지 않는 작품 파일입니다.');design=sanitizeDesign(s.design);}
  return {bundle:inspect(files,file.name),design};
 }
-export async function exportStudio(bundle:Bundle, design:StudioDesign){
+export async function studioBlob(bundle:Bundle, design:StudioDesign){
  const zip=new JSZip();zip.file('studio.json',JSON.stringify({format:'my-ai-studio-v1',design},null,2));
  for(const [n,b] of bundle.files)zip.file('model/'+n,b);
- const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});
+ return zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});
+}
+export async function exportStudio(bundle:Bundle, design:StudioDesign){
+ const blob=await studioBlob(bundle,design);
  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(design.title.trim()||'my-ai-studio').replace(/[\\/:*?"<>|]/g,'_')+'.aistudio.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 export type Engine={kind:Kind;labels:string[];vision?:(input:HTMLCanvasElement, ctx?:CanvasRenderingContext2D)=>Promise<Prediction[]>;audio?:speech.SpeechCommandRecognizer;dispose:()=>void};
